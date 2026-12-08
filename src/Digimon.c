@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include <stdlib.h>
+#include <math.h>
 #define TILE 40
 #define MAX_SOLIDOS 600
 #define MAX_PLAT 200
@@ -56,17 +57,19 @@ static const char *mapa[] = {
 "#######.....................========..........E................................#####################################################################################",
 "#######...................................========..........====...............#####################################################################################",
 "#######........................................................................#####################################################################################",
-"#######....,..##...............................................................#####################################################################################",
-"#######...,...##..................................###..........................#####################################################################################",
-"#######..,....##..................................###...====...................#####################################################################################",
-"#######.,.o..###...#........o.....................###..........................#####################################################################################",
+"#######.......##...............................................................#####################################################################################",
+"#######.......##..................................###..........................#####################################################################################",
+"#######.......##..................................###...====...................#####################################################################################",
+"#######...o..###...#........o.....................###..........................#####################################################################################",
 "#######......###...#.....E..........E.............###...................E......#####################################################################################",
 "####################################################################################################################################################################"
 };
 
 static bool EsPiso(char c){ return c == '#' || c == '='; }
 
-typedef enum {ESTADO_MENU, ESTADO_CINEMATICA, ESTADO_JUEGO, ESTADO_GAMEOVER, ESTADO_FINAL} EstadoJuego;
+typedef enum {ESTADO_MENU, ESTADO_CINEMATICA, ESTADO_JUEGO, ESTADO_GAMEOVER, ESTADO_FINAL, ESTADO_TIENDA} EstadoJuego;
+
+typedef enum {SP_PARADA, SP_PASO1, SP_PASO2, SP_GOLPE, SP_SALTO, SP_TOTAL} SpriteProta;
 
 static void DibujarTextoCentrado(const char *texto, int y, int tam, Color color){
     DrawText(texto, (800 - MeasureText(texto, tam)) / 2, y, tam, color);
@@ -78,6 +81,75 @@ static void DibujarBurbuja(const char *texto, float t){
     DrawText(TextSubtext(texto, 0, (int)(t * 30)), 75, 455, 20, BLACK);
 }
 
+static void DibujarSprite(Texture2D tex, float x, float y, float alto, bool espejo){
+    float escala = alto / tex.height;
+    float ancho = tex.width * escala;
+    Rectangle origen = {0, 0, espejo ? -(float)tex.width : (float)tex.width, (float)tex.height};
+    Rectangle destino = {x - ancho / 2, y - alto, ancho, alto};
+    DrawTexturePro(tex, origen, destino, (Vector2){0, 0}, 0, WHITE);
+}
+
+static void DibujarHabitacion(Texture2D prota){
+    DrawRectangle(0, 0, 800, 360, (Color){40, 40, 70, 255});     //pared
+    DrawRectangle(0, 360, 800, 240, (Color){70, 50, 40, 255});   //piso
+    DrawRectangle(60, 70, 150, 120, (Color){15, 20, 45, 255});   //ventana
+    DrawRectangle(65, 75, 140, 110, (Color){25, 30, 70, 255});
+    DrawRectangle(340, 285, 400, 20, BROWN);                     //escritorio
+    DrawRectangle(425, 305, 15, 115, (Color){90, 60, 40, 255});
+    DrawRectangle(710, 305, 15, 115, (Color){90, 60, 40, 255});
+    DrawRectangle(520, 255, 60, 30, DARKGRAY);                   //monitor
+    DrawRectangle(450, 125, 200, 135, DARKGRAY);
+    DrawRectangle(460, 135, 180, 115, (Color){20, 120, 200, 255});
+    DibujarSprite(prota, 320, 420, 300, false);
+}
+
+//función para dibujar el monitor (use IA para la parte matematica)
+static void DibujarPantalla(int idx, float t){
+    DrawRectangle(0, 0, 800, 600, DARKGRAY); //marco del monitor
+    BeginScissorMode(20, 20, 760, 420);
+    if (idx == 1){ //foros normales
+        if (t < 10.0f){
+            DrawRectangle(20, 20, 760, 420, RAYWHITE);
+            DrawRectangle(20, 20, 760, 40, LIGHTGRAY);
+            DrawRectangle(40, 30, 400, 20, WHITE);
+            for (int i = 0; i < 12; i++){
+                float y = 80 + i * 40 - fmodf(t * 30, 40);
+                DrawRectangle(40, y, 300 + (i * 97) % 350, 14, BLACK);
+                DrawRectangle(40, y + 20, 200 + (i * 53) % 400, 8, GRAY);
+            }
+        }else{
+            float tr = t - 10.0f;
+            DrawRectangle(20, 20, 760, 420, (Color){10, 0, 20, 255});
+            for (int i = 0; i < 30; i++){
+                float x = 40 + (i * 53) % 700 + sinf(tr * 2 + i) * 20;
+                float y = 40 + (i * 37) % 380 + cosf(tr * 1.5f + i * 2) * 20;
+                DrawRectangle(x, y, 16, 16, (i % 3 == 0) ? PURPLE : DARKPURPLE);
+            }
+        }
+    }else if (idx == 2){ //archivo que se abre solo
+        DrawRectangle(20, 20, 760, 420, (Color){10, 0, 20, 255});
+        float k = fminf(t / 5, 1); //la ventana crece en 5 s
+        float w = 200 + 400 * k, h = 120 + 200 * k;
+        DrawRectangle(400 - w / 2, 230 - h / 2, w, h, RAYWHITE);
+        DrawRectangle(400 - w / 2, 230 - h / 2, w, 30, PURPLE);
+        DrawRectangle(370, 200, 60, 80, GRAY); //icono del archivo
+        DrawRectangle(400 - w / 2 + 20, 230 + h / 2 - 40, w - 40, 16, LIGHTGRAY);
+        DrawRectangle(400 - w / 2 + 20, 230 + h / 2 - 40, (w - 40) * fminf(t / 20, 1), 16, RED);
+    }else if (idx == 3){ //alertas
+        DrawRectangle(20, 20, 760, 420, ((int)(t * 4) % 2) ? (Color){60, 0, 0, 255} : (Color){120, 0, 0, 255});
+        for (int i = 0; i < 5; i++){
+            if (t > i * 3){
+                DrawRectangle(60 + i * 60, 50 + i * 50, 360, 120, RAYWHITE);
+                DrawRectangle(60 + i * 60, 50 + i * 50, 360, 28, RED);
+                DrawText("!", 80 + i * 60, 90 + i * 50, 60, RED);
+                DrawRectangle(160 + i * 60, 100 + i * 50, 240, 12, BLACK);
+                DrawRectangle(160 + i * 60, 125 + i * 50, 180, 12, GRAY);
+            }
+        }
+    }
+    EndScissorMode();
+}
+
 //lista simple para las monedas (items)
 typedef struct Node{
     Vector2 pos;
@@ -86,7 +158,7 @@ typedef struct Node{
 
 typedef struct Escena{
     const char *titulo;
-    const char *dialogos[3];
+    const char *dialogos[4];
     float duracion;
     struct Escena *next;
     struct Escena *prev;
@@ -174,7 +246,9 @@ int main(void) {
                 int izq = c, der = c;
                 while (izq > 0 && c - izq < 5 && mapa[f][izq - 1] != '#' && EsPiso(mapa[f + 1][izq - 1])) izq--;
                 while (der < cols - 1 && der - c < 5 && mapa[f][der + 1] != '#' && EsPiso(mapa[f + 1][der + 1])) der++;
-                enemigos[numEnemigos++] = (Enemigo){{c * TILE, (f + 1) * TILE - 50, 40, 50}, 100, izq * TILE, der * TILE, false};
+                float anchoEnemigo = 70;
+                float altoEnemigo = 85;
+                enemigos[numEnemigos++] = (Enemigo){{c * TILE, (f + 1) * TILE - altoEnemigo, anchoEnemigo, altoEnemigo}, 100, izq * TILE, der * TILE, false};
             }
             else if (ch == 'o') items[numItems++] = (Vector2){c * TILE + 20, f * TILE + 20};
             else if (ch == 'P') inicio = (Vector2){c * TILE, (f + 1) * TILE - 80};
@@ -196,10 +270,35 @@ int main(void) {
     float objetivoY = jugador.y + 10;
     float camY = objetivoY;
 
+    float tiempoFinal = 0;
+    const char *dialogosFinal[3] = {"Qu.... Que rayos fue todo eso....", "Fue una pesadilla...", "Mi computadora ya no enciende"};
+
     Vector2 itemsIniciales[MAX_ITEMS];
     int numItemsIniciales = numItems;
     for (int i = 0; i < numItems; i++) itemsIniciales[i] = items[i];
     int opcionFin = 0; //0 = continuar, 1 = salir
+
+    //cargar imagenes
+    Texture2D texProta = LoadTexture("assets/Prota_sentada.png");
+    Texture2D spProta[SP_TOTAL];
+    const char *rutasProta[SP_TOTAL] = {
+        "assets/Prota_quieta.png", "assets/Prota_paso1.png", "assets/Prota_paso2.png",
+        "assets/Prota_golpe.png", "assets/Prota_salto.png",
+    };
+
+    for (int i = 0; i < SP_TOTAL; i++){
+        spProta[i] = LoadTexture(rutasProta[i]);
+    }
+    float animTiempo = 0; //reloj de la caminata
+
+    Texture2D spEnemigo[2];
+    spEnemigo[0] = LoadTexture("assets/Enemigo_paso1.png");
+    spEnemigo[1] = LoadTexture("assets/Enemigo_paso2.png");
+
+    //sistema para la tienda
+    const int costoVida = 3;
+    int opcionTienda = 0; //0 = comprar vida, 1 = volver
+    const char *msgTienda = "";
 
     while (!WindowShouldClose() && !salir) {
         //input + lógica
@@ -256,7 +355,24 @@ int main(void) {
 
             BeginDrawing();
                 ClearBackground(BLACK);
-                DibujarTextoCentrado(actual->titulo, 200, 40, SKYBLUE); //fondo de prueba
+                int idx = (int)(actual - escenas); //numero de escena: 0 a 5
+                if (idx >= 1 && idx <= 3){
+                    DibujarPantalla(idx, tiempoEscena);
+                }else if (idx == 4){ //absorcion (habitacion con zoom hacia el monitor)
+                    float k = tiempoEscena / actual->duracion; //avance de 0 a 1
+                    float kz = fminf(k * 2.5f, 1.0f); //zoom 2.5 veces mas rapido
+                    Camera2D cz = {0};
+                    cz.offset = (Vector2){400, 300};
+                    cz.target = (Vector2){400 + (550 - 400) * kz, 300 + (192 - 300) * k};
+                    cz.zoom = 1.0f + 3.0f * kz;
+                    BeginMode2D(cz);
+                        DibujarHabitacion(texProta);
+                    EndMode2D();
+                    if (k > 0.8f) DrawRectangle(0, 0, 800, 600, Fade(WHITE, (k - 0.8f) / 0.2f)); //destello final
+                }else {
+                    DibujarHabitacion(texProta);
+                }
+
                 DibujarBurbuja(actual->dialogos[d], tiempoEscena - d * parte);
                 if (pausaCine) DibujarTextoCentrado("PAUSA", 30, 30, YELLOW);
             EndDrawing();
@@ -294,7 +410,9 @@ int main(void) {
         }
 
         if (estado == ESTADO_FINAL){
-            if (IsKeyPressed(KEY_ENTER)){
+            tiempoFinal += GetFrameTime();
+
+            if(tiempoFinal >= 18 && IsKeyPressed(KEY_ENTER)){
                 estado = ESTADO_MENU;
                 while (inventario != NULL){
                     Node *current = inventario;
@@ -305,13 +423,65 @@ int main(void) {
                 numItems = numItemsIniciales;
                 for (int i = 0; i < numItems; i++){
                     items[i] = itemsIniciales[i];
-                }  
+                }
+            }
+            BeginDrawing();
+                ClearBackground(BLACK);
+                if (tiempoFinal < 15){
+                    DibujarHabitacion(texProta);
+                    if (tiempoFinal >= 3){
+                        int d = (int)((tiempoFinal - 3) / 4); //dialogo actual
+                        if (d > 2) d = 2;
+                        DibujarBurbuja(dialogosFinal[d], tiempoFinal - 3 - d * 4);
+                    }
+                    if (tiempoFinal < 3){
+                        DrawRectangle(0, 0, 800, 600, Fade(WHITE, 1 - tiempoFinal / 3)); //destello
+                    }
+                }else {
+                    DibujarTextoCentrado("FIN", 240, 80, RAYWHITE);
+                    if (tiempoFinal >= 18){
+                        DibujarTextoCentrado("o no?", 340, 30, GRAY);
+                        DibujarTextoCentrado("Presiona ENTER", 540, 30, DARKGRAY);
+                    }
+                }
+            EndDrawing();
+
+            continue;
+        }
+
+        if (estado == ESTADO_TIENDA){
+            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN)) opcionTienda = 1 -opcionTienda;
+            if (IsKeyPressed(KEY_S)) estado = ESTADO_JUEGO;
+
+            if (IsKeyPressed(KEY_ENTER)){
+                if (opcionTienda == 0){
+                    if (vidas >= vidasMax){
+                        msgTienda = "Ya tienes la vida al maximo";
+                    }else if (totalRecogidos < costoVida){
+                        msgTienda = "No te alcanzan las monedas";
+                    }else {
+                        for (int i = 0; i < costoVida; i++){
+                            Node *current = inventario;
+                            inventario = inventario->next;
+                            free(current);
+                        }
+                        totalRecogidos -= costoVida;
+                        vidas++;
+                        msgTienda = "Compraste una vida";
+                    }
+                }else {
+                    estado = ESTADO_JUEGO;
+                }
             }
 
             BeginDrawing();
                 ClearBackground(BLACK);
-                DibujarTextoCentrado("ANIMACION FINAL (pendiente)", 250, 30, RAYWHITE);
-                DibujarTextoCentrado("Presiona ENTER", 330, 20, GRAY);
+                DibujarTextoCentrado("TIENDA", 80, 60,  GOLD);
+                DibujarTextoCentrado(TextFormat("Monedas: %d", totalRecogidos), 170, 30, RAYWHITE);
+                DibujarTextoCentrado(TextFormat("Vidas: %d / %d", vidas, vidasMax), 210, 30, GREEN);
+                DibujarTextoCentrado(TextFormat("Comprar vida (%d monedas)", costoVida), 300, 30, opcionTienda == 0 ? YELLOW : RAYWHITE);
+                DibujarTextoCentrado("Volver", 355, 30, opcionTienda == 1 ? YELLOW : RAYWHITE);
+                DibujarTextoCentrado(msgTienda, 450, 24, SKYBLUE);
             EndDrawing();
             continue;
         }
@@ -329,10 +499,24 @@ int main(void) {
             mirandoDerecha = true;
         }
 
+        if (!pausado && IsKeyPressed(KEY_T)){
+            estado = ESTADO_TIENDA;
+            opcionTienda = 0;
+            msgTienda = "";
+            continue;
+        }
+
         if (IsKeyPressed(KEY_P)) pausado = !pausado;
         if (!pausado){
 
             jugador.x += dx;
+
+            //solo avanza si caminas en el suelo
+            if (dx != 0 && enSuelo){
+                animTiempo += dt;
+            }else {
+                animTiempo = 0;
+            }
 
             //evita que el jugador salga de los limites del mapa
             if (jugador.x < 0) jugador.x = 0;
@@ -509,11 +693,12 @@ int main(void) {
                 jefe.y = posJefe.y - jefe.height;
                 velYJefe = 0;
                 esperaSalto = 0;
+                tiempoFinal = 0;
             }
 
             //recoger items
             for (int i = 0; i < numItems; i++){
-                if (CheckCollisionCircleRec(items[i], 10, jugador)){
+                if (CheckCollisionCircleRec(items[i], 20, jugador)){
                     Node * newNode = (Node*) malloc(sizeof(Node));
                     if (!newNode) break;
                     newNode->pos = items[i];
@@ -559,21 +744,39 @@ int main(void) {
                     DrawRectangleRec(solidos[i], BROWN);
                 }
                 for (int i = 0; i < numEnemigos; i++){
-                    if (!enemigos[i].muerto) DrawRectangleRec(enemigos[i].caja, RED);
+                    if (!enemigos[i].muerto){
+                        int cuadro = ((int)(GetTime() * 6) + i) % 2; //6 cambios por segundo
+                        Rectangle c = enemigos[i].caja;
+                        DibujarSprite(spEnemigo[cuadro], c.x + c.width / 2, c.y + c.height, c.height, enemigos[i].VelX < 0);
+                    }
                 }
                 for (int i = 0; i < numItems; i++){
-                    DrawCircleV(items[i], 10, GOLD);
+                    DrawCircleV(items[i], 20, GOLD);
+                    DrawCircleLines((int)items[i].x, (int)items[i].y, 16, ORANGE);
+                    DrawCircleLines((int)items[i].x, (int)items[i].y, 17, ORANGE);
+                    DrawCircleLines((int)items[i].x, (int)items[i].y, 18, ORANGE);
+                    DrawCircleLines((int)items[i].x, (int)items[i].y, 19, ORANGE);
+                    DrawCircleLines((int)items[i].x, (int)items[i].y, 20, ORANGE);
                 }
                 if (vidaJefe > 0) DrawRectangleRec(jefe, PURPLE); //se encarga de dibujar al jefe
                 if (invulnerable <= 0 || (int)(invulnerable * 10) % 2 == 0){ //parpadea si un enemigo colisiono con el jugador
-                    DrawRectangleRec(jugador, BLUE);
-                    if (ataqueActivo > 0) DrawRectangleRec(golpe, Fade(YELLOW, 0.6f));
+                    //dibuja al jugador
+                    SpriteProta frame = SP_PARADA;
+                    if (ataqueActivo > 0){
+                        frame = SP_GOLPE;
+                    }else if (!enSuelo){
+                        frame = SP_SALTO;
+                    }else if (dx != 0){
+                        frame = ((int)(animTiempo * 8) % 2 == 0) ? SP_PASO1 : SP_PASO2; //alterna los pasos de personaje
+                    }
+                    DibujarSprite(spProta[frame], jugador.x + jugador.width / 2, jugador.y + jugador.height, 120, !mirandoDerecha);
                 }
             EndMode2D(); //desde aquí dibujo "en la pantalla": coordenadas de la ventana (le pregunte a la IA que hace)
             DrawText("VIDAS", 10, 10, 20, BLACK);
             DrawRectangle(90, 12, vidasMax * 30, 16, LIGHTGRAY);
             DrawRectangle(90, 12, vidas * 30, 16, GREEN);
             DrawText(TextFormat("Monedas: %d", totalRecogidos), 10, 35, 20, BLACK);
+            DrawText("T: tienda", 10, 60, 16, DARKGRAY);
             if (vidaJefe > 0 && jugador.x > posJefe.x - 600){ //se encarga de dibujar la barra de vida cuando el jugador esta cerca
                 DrawText("JEFE", 200, 560, 20, BLACK);
                 DrawRectangle(260, 562, vidaJefe * 30, 16, PURPLE);
@@ -590,7 +793,19 @@ int main(void) {
         inventario = inventario->next;
         free(current);
     }
+
+    //liberar texturas de la animaciion
+    UnloadTexture(texProta);
+
+    //liberar textura de la protagonista
+    for (int i = 0; i < SP_TOTAL; i++){
+        UnloadTexture(spProta[i]);
+    }
     
+    //liberar textura de los enemigos comunes
+    UnloadTexture(spEnemigo[0]);
+    UnloadTexture(spEnemigo[1]);
+
     CloseWindow();
     return 0;
 }
