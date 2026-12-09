@@ -28,6 +28,10 @@ Git
 
 > En Windows, la forma más sencilla es instalar raylib con su instalador oficial, que ya incluye el compilador (w64devkit) y VS Code configurado.
 
+## Estructura
+- `Digimon.c`: código fuente del juego.
+- `assets/`: sprites de la protagonista y los enemigos.
+
 ## Compilación
 Desde la carpeta raíz del proyecto:
 **Windows (MinGW):**
@@ -42,9 +46,31 @@ Para ejecutar:
 ```bash
 ./bin/Digimon.exe
 ```
+# Digimon Eater
+Juego de plataformas 2D hecho en C con [raylib](https://www.raylib.com/).
+Proyecto final de Graficación por Computadora – Jesús Alejandro Marcial Marín.
+
+## Descripción
+Una noche aburrida, la protagonista busca algo en internet y descubre un
+archivo que se instala solo. La pantalla la absorbe y debe abrirse paso por
+el mundo digital, recolectando monedas, esquivando o derrotando enemigos y
+enfrentando a un jefe final.
+
+## Mecánicas
+- Golpea a los enemigos comunes para eliminarlos de un golpe.
+- Recoge monedas y gástalas en la tienda: 3 monedas = 1 vida (máximo 6).
+- El jefe tiene 10 de vida; al llegar a 5 se vuelve más rápido y empieza a saltar.
+- Perdiste todas las vidas → Game Over.
+
 ## Controles
 | Tecla | Acción |
-| ← (flecha izquierda) | Mover a la izquierda |
-| → (flecha derecha) | Mover a la derecha |
-| Espacio o ↑ (flecha arriba) | Saltar (solo si estás en el suelo) |
+|---|---|
+| ← / → | Mover |
+| Espacio o ↑ | Saltar (solo en el suelo) |
+| ↓ + Espacio | Bajar de una plataforma |
+| Z | Atacar |
+| T | Abrir la tienda (S o "Volver" para salir) |
+| P | Pausar |
+| Enter | Confirmar en menús / saltar cinemática |
+| ← / → (cinemática) | Escena anterior / siguiente |
 | Esc | Cerrar el juego |
