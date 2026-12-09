@@ -1,11 +1,14 @@
 #include "raylib.h"
 #include <stdlib.h>
 #include <math.h>
+#include <stdbool.h>
+
 #define TILE 40
 #define MAX_SOLIDOS 600
 #define MAX_PLAT 200
 #define MAX_ENEMIGOS 50
 #define MAX_ITEMS 100
+#define Total_puntos 63
 
 //mapa
 static const char *mapa[] = {
@@ -71,6 +74,395 @@ typedef enum {ESTADO_MENU, ESTADO_CINEMATICA, ESTADO_JUEGO, ESTADO_GAMEOVER, EST
 
 typedef enum {SP_PARADA, SP_PASO1, SP_PASO2, SP_GOLPE, SP_SALTO, SP_TOTAL} SpriteProta;
 
+typedef enum {EXP_NEUTRAL, EXP_FELIZ, EXP_ENOJADO, EXP_TRISTE} ExpresionTipo;
+
+//estructuras y datos del rostro (adaptados a raylib)
+enum {reg_piel, reg_ojo, reg_nariz, reg_boca, num_reg};
+static int region[Total_puntos];
+
+static void definir_regiones(void){
+    for (int i = 0; i < Total_puntos; i++) region[i] = reg_piel;
+    for (int i = 24; i <= 35; i++) region[i] = reg_ojo;
+    for (int i = 36; i <= 43; i++) region[i] = reg_nariz;
+    for (int i = 44; i <= 53; i++) region[i] = reg_boca;
+}
+
+static int region_triangulos(int a, int b, int c){
+    if (region[a] == region[b] && region[b] == region[c]) return region[a];
+    return reg_piel;
+}
+
+static const int ojo_izq[] = {24, 25, 26, 27, 28, 29};
+static const int ojo_der[] = {30, 31, 32, 33, 34, 35};
+
+typedef struct NodoAdyacencia{
+    int destino;
+    struct NodoAdyacencia *next;
+} NodoAdyacencia;
+
+typedef struct Vertice{
+    float x;
+    float y;
+    NodoAdyacencia *adyacente;
+} Vertice;
+
+typedef struct ExpresionDelta{
+    int id;
+    float dx;
+    float dy;
+} ExpresionDelta;
+
+static Vertice grafo[Total_puntos];
+
+static void crear_punto(int idx, float x, float y){
+    grafo[idx].x = x;
+    grafo[idx].y = y;
+    grafo[idx].adyacente = NULL;
+}
+
+static void conexion(int origen, int destino){
+    NodoAdyacencia *newNode = (NodoAdyacencia*)malloc(sizeof(NodoAdyacencia));
+    if (!newNode) return;
+    newNode->destino = destino;
+    newNode->next = grafo[origen].adyacente;
+    grafo[origen].adyacente = newNode;
+}
+
+static void liberar_grafo(void){
+    for (int i = 0; i < Total_puntos; i++){
+        NodoAdyacencia *current = grafo[i].adyacente;
+        while (current != NULL){
+            NodoAdyacencia *sig = current->next;
+            free(current);
+            current = sig;
+        }
+        grafo[i].adyacente = NULL;
+    }
+}
+
+//Tabla de los puntos (x, y) con su ID IA
+static const float rostro[][3] = {
+    {0, -0.07f, 0.58f},
+    {1, -0.33f, 0.52f},
+    {2, -0.50f, 0.34f},
+    {3, -0.55f, 0.12f},
+    {4, -0.54f, -0.10f},
+    {5, -0.50f, -0.30f},
+    {6, -0.42f, -0.50f},
+    {7, -0.25f, -0.66f},
+    {8, -0.07f, -0.78f},
+    {9, 0.12f, -0.66f},
+    {10, 0.27f, -0.50f},
+    {11, 0.36f, -0.30f},
+    {12, 0.39f, -0.10f},
+    {13, 0.38f, 0.12f},
+    {14, 0.35f, 0.34f},
+    {15, 0.19f, 0.52f},
+    {16, -0.47f, 0.21f},
+    {17, -0.38f, 0.25f},
+    {18, -0.28f, 0.27f},
+    {19, -0.16f, 0.26f},
+    {20, 0.03f, 0.26f},
+    {21, 0.13f, 0.28f},
+    {22, 0.22f, 0.28f},
+    {23, 0.30f, 0.24f},
+    {24, -0.44f, 0.075f},
+    {25, -0.38f, 0.12f},
+    {26, -0.30f, 0.13f},
+    {27, -0.215f, 0.09f},
+    {28, -0.29f, 0.045f},
+    {29, -0.37f, 0.04f},
+    {30, 0.085f, 0.08f},
+    {31, 0.15f, 0.125f},
+    {32, 0.22f, 0.13f},
+    {33, 0.275f, 0.085f},
+    {34, 0.22f, 0.05f},
+    {35, 0.15f, 0.045f},
+    {36, -0.065f, 0.21f},
+    {37, -0.07f, 0.03f},
+    {38, -0.075f, -0.07f},
+    {39, -0.08f, -0.155f},
+    {40, -0.235f, -0.165f},
+    {41, 0.08f, -0.16f},
+    {42, -0.16f, -0.205f},
+    {43, 0.00f, -0.20f},
+    {44, -0.245f, -0.40f},
+    {45, -0.16f, -0.375f},
+    {46, -0.10f, -0.345f},
+    {47, -0.06f, -0.40f},
+    {48, -0.02f, -0.345f},
+    {49, 0.05f, -0.375f},
+    {50, 0.13f, -0.40f},
+    {51, 0.05f, -0.45f},
+    {52, -0.06f, -0.44f},
+    {53, -0.16f, -0.45f},
+    {54, -0.40f, -0.17f},
+    {55, 0.26f, -0.17f},
+    {56, -0.28f, -0.30f},
+    {57, 0.16f, -0.30f},
+    {58, -0.20f, -0.60f},
+    {59, 0.06f, -0.60f},
+    {60, -0.07f, 0.40f},
+    {61, -0.28f, 0.42f},
+    {62, 0.14f, 0.42f}
+};
+//aristas del rostro (conexiones entre los puntos) IA
+static const int conexiones[][2] = {
+    {0, 1}, {0, 15}, {0, 60}, {1, 2}, {1, 61}, {2, 3}, {2, 16}, {2, 61},
+    {3, 4}, {3, 16}, {3, 24}, {4, 5}, {4, 54}, {5, 6}, {5, 54}, {5, 56},
+    {6, 7}, {6, 56}, {7, 8}, {7, 58}, {8, 9}, {8, 58}, {8, 59}, {9, 10},
+    {9, 59}, {10, 11}, {10, 57}, {11, 12}, {11, 55}, {11, 57}, {12, 13}, {12, 55},
+    {13, 14}, {13, 23}, {13, 33}, {14, 15}, {14, 23}, {14, 62}, {15, 62}, {16, 17},
+    {16, 24}, {17, 18}, {17, 25}, {17, 61}, {18, 19}, {18, 26}, {18, 61}, {19, 20},
+    {19, 27}, {19, 36}, {19, 60}, {20, 21}, {20, 30}, {20, 36}, {20, 60}, {21, 22},
+    {21, 31}, {21, 62}, {22, 23}, {22, 32}, {22, 62}, {23, 33}, {24, 25}, {24, 29},
+    {24, 54}, {25, 26}, {26, 27}, {27, 28}, {27, 36}, {27, 37}, {28, 29}, {28, 37},
+    {28, 40}, {28, 54}, {29, 54}, {30, 31}, {30, 35}, {30, 36}, {30, 37}, {31, 32},
+    {32, 33}, {33, 34}, {33, 55}, {34, 35}, {34, 55}, {35, 37}, {35, 41}, {35, 55},
+    {36, 37}, {37, 38}, {38, 39}, {38, 40}, {38, 41}, {39, 40}, {39, 41}, {39, 42},
+    {39, 43}, {40, 42}, {40, 54}, {40, 56}, {41, 43}, {41, 55}, {41, 57}, {42, 43},
+    {42, 46}, {42, 47}, {42, 56}, {43, 47}, {43, 48}, {43, 57}, {44, 45}, {44, 47},
+    {44, 53}, {44, 56}, {44, 58}, {45, 46}, {46, 47}, {47, 48}, {47, 50}, {48, 49},
+    {49, 50}, {50, 51}, {50, 57}, {50, 59}, {51, 52}, {51, 59}, {52, 53}, {52, 58},
+    {52, 59}, {53, 58}, {54, 56}, {55, 57}, {58, 59}, {60, 62}, {61, 60}
+};
+//puntos que seran alterados para estar feliz
+static const ExpresionDelta Feliz[] = {
+    {19, 0.00f, 0.07f},
+    {20, 0.00f, 0.07f},
+    {18, 0.00f, 0.03f},
+    {21, 0.00f, 0.03f},
+    {16, 0.00f, -0.03f},
+    {23, 0.00f, -0.03f},
+    {44, 0.00f, 0.05f},
+    {50, 0.00f, 0.05f},
+    {56, 0.00f, 0.03f},
+    {57, 0.00f, 0.03f},
+    {45, 0.00f, 0.01f},
+    {49, 0.00f, 0.01f},
+    {47, 0.00f, -0.012f},
+    {33, 0.00f, 0.022f},
+    {24, 0.00f, 0.022f}
+};
+//puntos que seran alterados para estar enojado
+static const ExpresionDelta Enojado[] = {
+    {19, 0.00f, -0.088f},
+    {20, 0.00f, -0.088f},
+    {18, 0.00f, -0.044f},
+    {21, 0.00f, -0.044f},
+    {16, 0.00f, 0.04f},
+    {23, 0.00f, 0.04f},
+    {27, 0.00f, -0.015f},
+    {30, 0.00f, -0.015f},
+    {36, 0.00f, -0.02f},
+    {50, 0.00f, -0.04f},
+    {44, 0.00f, -0.04f},
+    {56, 0.00f, -0.03f},
+    {57, 0.00f, -0.03f}
+};
+//puntos que seran alterados para estar tristes
+static const ExpresionDelta Triste[] = {
+    {19, 0.00f, 0.07f},
+    {20, 0.00f, 0.07f},
+    {18, 0.00f, 0.03f},
+    {21, 0.00f, 0.03f},
+    {16, 0.00f, -0.03f},
+    {23, 0.00f, -0.03f},
+    {24, 0.00f, -0.04f},
+    {27, 0.00f, -0.03f},
+    {33, 0.00f, -0.04f},
+    {30, 0.00f, -0.03f},
+    {50, 0.00f, -0.06f},
+    {44, 0.00f, -0.06f}
+};
+//triangulos para las texturas
+static const int triangulos[][3] = {
+    {2, 61, 1}, {61, 0, 1}, {17, 61, 2}, {59, 10, 50}, {59, 58, 8}, {58, 7, 8},
+    {7, 58, 6}, {56, 5, 6}, {5, 56, 54}, {4, 5, 54}, {10, 57, 50}, {11, 57, 10},
+    {9, 59, 8}, {59, 9, 10}, {51, 59, 50}, {40, 28, 54}, {40, 56, 42}, {56, 40, 54},
+    {39, 40, 42}, {62, 14, 15}, {0, 62, 15}, {28, 29, 54}, {29, 4, 54}, {43, 57, 41},
+    {43, 39, 42}, {55, 11, 12}, {55, 57, 11}, {57, 55, 41}, {55, 35, 41}, {16, 25, 17},
+    {16, 2, 3}, {16, 17, 2}, {13, 33, 12}, {60, 62, 0}, {62, 60, 20}, {60, 0, 61},
+    {19, 60, 61}, {25, 26, 17}, {26, 29, 28}, {29, 26, 25}, {51, 52, 59}, {59, 52, 58},
+    {52, 53, 58}, {46, 43, 42}, {43, 46, 48}, {24, 29, 25}, {24, 16, 3}, {16, 24, 25},
+    {4, 24, 3}, {29, 24, 4}, {49, 43, 48}, {43, 49, 57}, {57, 49, 50}, {49, 51, 50},
+    {34, 55, 12}, {33, 34, 12}, {55, 34, 35}, {23, 13, 14}, {23, 33, 13}, {35, 30, 41},
+    {60, 36, 20}, {36, 60, 19}, {36, 30, 20}, {30, 36, 37}, {40, 38, 28}, {38, 40, 39},
+    {38, 43, 41}, {43, 38, 39}, {30, 38, 41}, {38, 30, 37}, {26, 18, 17}, {18, 26, 19},
+    {17, 18, 61}, {18, 19, 61}, {56, 45, 42}, {45, 46, 42}, {21, 62, 20}, {36, 27, 37},
+    {27, 26, 28}, {26, 27, 19}, {27, 36, 19}, {38, 27, 28}, {27, 38, 37}, {44, 45, 56},
+    {45, 44, 53}, {44, 56, 6}, {58, 44, 6}, {53, 44, 58}, {45, 47, 46}, {46, 47, 48},
+    {52, 47, 53}, {47, 45, 53}, {47, 49, 48}, {47, 52, 51}, {49, 47, 51}, {30, 31, 20},
+    {31, 21, 20}, {31, 30, 35}, {34, 31, 35}, {32, 34, 33}, {32, 31, 34}, {23, 32, 33},
+    {31, 22, 21}, {32, 22, 31}, {22, 32, 23}, {22, 23, 14}, {62, 22, 14}, {21, 22, 62}
+};
+//puntos de las cejas
+static const int aristas_ceja[][2] = {
+    {16, 17}, {17, 18}, {18, 19},
+    {20, 21}, {21, 22}, {22, 23}
+};
+//puntos de la boca
+static const int aristas_boca[][2] = {
+    {44, 47}, {47, 50}
+};
+//cuernos
+static const float cuernos[][6] = {
+    {-0.27f, 0.50f, -0.14f, 0.54f, -0.42f, 0.90f},
+    { 0.11f, 0.50f, -0.02f, 0.54f,  0.26f, 0.90f},
+    {-0.49f, 0.36f, -0.53f, 0.08f, -0.90f, 0.68f},
+    { 0.33f, 0.36f,  0.37f, 0.08f,  0.74f, 0.68f}
+};
+
+static void inicializar_rostro(void){
+    int filas_tot = sizeof(rostro) / sizeof(rostro[0]);
+    for (int i = 0; i < filas_tot; i++){
+        int id = (int)rostro[i][0];
+        crear_punto(id, rostro[i][1], rostro[i][2]);
+    }
+    int lineas_tot = sizeof(conexiones) / sizeof(conexiones[0]);
+    for (int i = 0; i < lineas_tot; i++){
+        conexion(conexiones[i][0], conexiones[i][1]);
+    }
+    definir_regiones();
+}
+
+static void aplicar_deltas(const ExpresionDelta *exp, int total_exp){
+    int filas_tot = sizeof(rostro) / sizeof(rostro[0]);
+    for (int i = 0; i < filas_tot; i++){
+        int id = (int)rostro[i][0];
+        grafo[id].x = rostro[i][1];
+        grafo[id].y = rostro[i][2];
+    }
+    for (int i = 0; i < total_exp; i++){
+        int id = exp[i].id;
+        if (id >= 0 && id < Total_puntos){
+            grafo[id].x += exp[i].dx;
+            grafo[id].y += exp[i].dy;
+        }
+    }
+}
+
+static void actualizar_expresion_jefe(ExpresionTipo exp){
+    if (exp == EXP_FELIZ){
+        aplicar_deltas(Feliz, sizeof(Feliz) / sizeof(Feliz[0]));
+    }else if (exp == EXP_ENOJADO){
+        aplicar_deltas(Enojado, sizeof(Enojado) / sizeof(Enojado[0]));
+    }else if (exp == EXP_TRISTE){
+        aplicar_deltas(Triste, sizeof(Triste) / sizeof(Triste[0]));
+    }else{
+        aplicar_deltas(NULL, 0);
+    }
+}
+
+//convierte coordenadas locales [-1, 1] del rostro al rectángulo del jefe en raylib
+static Vector2 MapearPuntoJefe(Rectangle caja, float px, float py){
+    //centra el rostro completo (incluyendo cuernos) dentro de la caja del jefe
+    float nx = (px * 0.56f) + 0.50f; //mas ancho horizontalmente
+    float ny = 0.56f - (py * 0.40f); //un poco menos estirado en vertical
+    return (Vector2){
+        caja.x + nx * caja.width,
+        caja.y + ny * caja.height
+    };
+}
+
+static void DibujarPupilaRaylib(Rectangle caja, const int *ids, int n, float radioLocal){
+    float cx = 0.0f, cy = 0.0f;
+    for (int i = 0; i < n; i++){
+        cx += grafo[ids[i]].x;
+        cy += grafo[ids[i]].y;
+    }
+    cx /= n;
+    cy /= n;
+
+    Vector2 centro = MapearPuntoJefe(caja, cx, cy);
+    float radioPx = radioLocal * 0.48f * fminf(caja.width, caja.height);
+    DrawCircleV(centro, radioPx, BLACK);
+}
+
+static void DibujarTrianguloMalla(Vector2 a, Vector2 b, Vector2 c, Color col){
+    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    //en espacio de pantalla de raylib (+y hacia abajo), cross < 0 es sentido antihorario
+    if (cross > 0.0f){
+        Vector2 tmp = b;
+        b = c;
+        c = tmp;
+    }
+    DrawTriangle(a, b, c, col);
+}
+
+static void DibujarRostroJefe(Rectangle caja, ExpresionTipo exp){
+    actualizar_expresion_jefe(exp);
+
+    Color colorPiel = (exp == EXP_ENOJADO) ? (Color){225, 135, 45, 255} :
+                      (exp == EXP_TRISTE)  ? (Color){185, 165, 95, 255} :
+                      (Color){212, 175, 55, 255};
+    Color colorCuernos = (Color){20, 20, 31, 255};
+    Color colorOjo = WHITE;
+    Color colorNariz = (Color){184, 134, 11, 255};
+    Color colorBocaRelleno = (Color){170, 40, 50, 255};
+    Color colorCeja = (Color){0, 0, 140, 255};
+    Color colorBocaLinea = (Color){90, 12, 20, 255};
+
+    //cuernos
+    int cuernos_tot = sizeof(cuernos) / sizeof(cuernos[0]);
+    for (int i = 0; i < cuernos_tot; i++){
+        Vector2 p1 = MapearPuntoJefe(caja, cuernos[i][0], cuernos[i][1]);
+        Vector2 p2 = MapearPuntoJefe(caja, cuernos[i][2], cuernos[i][3]);
+        Vector2 p3 = MapearPuntoJefe(caja, cuernos[i][4], cuernos[i][5]);
+        DibujarTrianguloMalla(p1, p2, p3, colorCuernos);
+    }
+
+    //malla del rostro por regiones (sin mallado de líneas/puntos)
+    int triangulos_tot = sizeof(triangulos) / sizeof(triangulos[0]);
+    for (int i = 0; i < triangulos_tot; i++){
+        int v0 = triangulos[i][0];
+        int v1 = triangulos[i][1];
+        int v2 = triangulos[i][2];
+
+        int reg = region_triangulos(v0, v1, v2);
+        Color col = colorPiel;
+        if (reg == reg_ojo) col = colorOjo;
+        else if (reg == reg_nariz) col = colorNariz;
+        else if (reg == reg_boca) col = colorBocaRelleno;
+
+        Vector2 a = MapearPuntoJefe(caja, grafo[v0].x, grafo[v0].y);
+        Vector2 b = MapearPuntoJefe(caja, grafo[v1].x, grafo[v1].y);
+        Vector2 c = MapearPuntoJefe(caja, grafo[v2].x, grafo[v2].y);
+
+        DibujarTrianguloMalla(a, b, c, col);
+    }
+
+    //pupilas
+    DibujarPupilaRaylib(caja, ojo_izq, 6, 0.035f);
+    DibujarPupilaRaylib(caja, ojo_der, 6, 0.035f);
+
+    //cejas
+    int cejas_tot = sizeof(aristas_ceja) / sizeof(aristas_ceja[0]);
+    for (int i = 0; i < cejas_tot; i++){
+        Vector2 a = MapearPuntoJefe(caja, grafo[aristas_ceja[i][0]].x, grafo[aristas_ceja[i][0]].y);
+        Vector2 b = MapearPuntoJefe(caja, grafo[aristas_ceja[i][1]].x, grafo[aristas_ceja[i][1]].y);
+        DrawLineEx(a, b, 2.0f, colorCeja);
+    }
+
+    //boca
+    int boca_tot = sizeof(aristas_boca) / sizeof(aristas_boca[0]);
+    for (int i = 0; i < boca_tot; i++){
+        Vector2 a = MapearPuntoJefe(caja, grafo[aristas_boca[i][0]].x, grafo[aristas_boca[i][0]].y);
+        Vector2 b = MapearPuntoJefe(caja, grafo[aristas_boca[i][1]].x, grafo[aristas_boca[i][1]].y);
+        DrawLineEx(a, b, 2.5f, colorBocaLinea);
+    }
+}
+
+static void DibujarAristasGrafo(Rectangle caja, Color col){
+    for (int i = 0; i < Total_puntos; i++){
+        Vector2 a = MapearPuntoJefe(caja, grafo[i].x, grafo[i].y);
+        for (NodoAdyacencia *n = grafo[i].adyacente; n != NULL; n = n->next){
+            Vector2 b = MapearPuntoJefe(caja, grafo[n->destino].x, grafo[n->destino].y);
+            DrawLineV(a, b, col);
+        }
+    }
+}
+
 static void DibujarTextoCentrado(const char *texto, int y, int tam, Color color){
     DrawText(texto, (800 - MeasureText(texto, tam)) / 2, y, tam, color);
 }
@@ -108,7 +500,7 @@ static void DibujarPantalla(int idx, float t){
     DrawRectangle(0, 0, 800, 600, DARKGRAY); //marco del monitor
     BeginScissorMode(20, 20, 760, 420);
     if (idx == 1){ //foros normales
-        if (t < 10.0f){
+        if (t < 12.0f){
             DrawRectangle(20, 20, 760, 420, RAYWHITE);
             DrawRectangle(20, 20, 760, 40, LIGHTGRAY);
             DrawRectangle(40, 30, 400, 20, WHITE);
@@ -165,16 +557,18 @@ typedef struct Escena{
 } Escena;
 
 Escena escenas[] = {
-    {"Habitación", {"Hoy es igual que la noche anterior, que aburrido.....", "busquemos un poco algo en internet", "algo para matar el tiempo."}, 20},
-    {"Foros", {"Foro de juegos.... ¿que es esto?", "Hay gente hablando sobre \nmounstruos salir de la pantalla", "la gente ya no sabe que inventar."}, 20},
-    {"Archivo", {"Oye, ¿que es esto?", "Se instalo solo", "Esa cosa se esta iniciando", "Todo se mueve solo..."}, 20},
-    {"Alertas", {"ALERTA: acceso no autorizado", "ALERTA: puerta trasera abierta", "¿Que rayos es esto?", "Por favor... apagate"}, 20},
-    {"Absorcion", {"La pantalla me esta...", "AAAAH!...", "Ayudaaaaa", "...Donde estoy???"}, 20}
+    {"Habitación", {"Hoy es igual que la noche anterior, que aburrido.....", "busquemos un poco algo en internet", "algo para matar el tiempo."}, 24},
+    {"Foros", {"Foro de juegos.... ¿que es esto?", "Hay gente hablando sobre \nmounstruos salir de la pantalla", "la gente ya no sabe que inventar."}, 24},
+    {"Archivo", {"Oye, ¿que es esto?", "Se instalo solo", "Esa cosa se esta iniciando", "Todo se mueve solo..."}, 24},
+    {"Alertas", {"ALERTA: acceso no autorizado", "ALERTA: puerta trasera abierta", "¿Que rayos es esto?", "Por favor... apagate"}, 24},
+    {"Absorcion", {"La pantalla me esta...", "AAAAH!...", "Ayudaaaaa", "...Donde estoy???"}, 24}
 };
 
 int numEscenas = sizeof(escenas) / sizeof(escenas[0]);
 
 int main(void) {
+    inicializar_rostro();
+
     EstadoJuego estado = ESTADO_MENU;
     const char *opciones[] = {"Iniciar cinematica", "Jugar partida directa", "Salir"};
     int numOpciones = sizeof(opciones) / sizeof(opciones[0]);
@@ -267,6 +661,15 @@ int main(void) {
     float velYJefe = 0;
     float esperaSalto = 0; //tiempo para el siguiente salto
 
+    // Temporizadores de expresiones del jefe
+    float timerEnojado = 0.0f;
+    float timerFeliz = 0.0f;
+
+    bool jefeIntroVista = false; //la entrada solo se muestra una vez
+    bool derrotaVista = false;   //true cuando termina la animacion de derrota
+    int escenaJefe = 0;          //0 = ninguna, 1 = entrada, 2 = derrota
+    float tEscenaJefe = 0;       //reloj de la escena del jefe
+
     float objetivoY = jugador.y + 10;
     float camY = objetivoY;
 
@@ -320,7 +723,7 @@ int main(void) {
 
             BeginDrawing();
                 ClearBackground(BLACK);
-                DibujarTextoCentrado("MI JUEGO", 120, 60, RAYWHITE);
+                DibujarTextoCentrado("Digimon Eater", 120, 60, RAYWHITE);
                 for (int i = 0; i < numOpciones; i++){
                     Color color = (i == opcionMenu) ? YELLOW : RAYWHITE;
                     const char *texto = TextFormat("%s%s", (i == opcionMenu) ? ">" : " ", opciones[i]);
@@ -349,13 +752,18 @@ int main(void) {
             }
             if (IsKeyPressed(KEY_ENTER)) estado = ESTADO_JUEGO;
 
-            float parte = actual->duracion / 3; //tiempo de cada dialogo
+            //cuenta cuantos dialogos tiene cada escena y reparte el tiempo entre ellas
+            int numDialogos = 0;
+            while (numDialogos < 4 && actual->dialogos[numDialogos] != NULL){
+                numDialogos++;
+            }
+            float parte = actual->duracion / numDialogos;
             int d = (int)(tiempoEscena / parte);
-            if (d > 2) d = 2;
+            if (d > numDialogos - 1) d = numDialogos - 1;
 
             BeginDrawing();
                 ClearBackground(BLACK);
-                int idx = (int)(actual - escenas); //numero de escena: 0 a 5
+                int idx = (int)(actual - escenas); //numero de escena: 0 a 4
                 if (idx >= 1 && idx <= 3){
                     DibujarPantalla(idx, tiempoEscena);
                 }else if (idx == 4){ //absorcion (habitacion con zoom hacia el monitor)
@@ -499,15 +907,25 @@ int main(void) {
             mirandoDerecha = true;
         }
 
-        if (!pausado && IsKeyPressed(KEY_T)){
+        if (!pausado && IsKeyPressed(KEY_T) && escenaJefe == 0){
             estado = ESTADO_TIENDA;
             opcionTienda = 0;
             msgTienda = "";
             continue;
         }
 
+        //primera aparición del jefe
+        Rectangle vista = {camara.target.x - camara.offset.x, camara.target.y - camara.offset.y, 800, 600};
+        if (!pausado && escenaJefe == 0 && !jefeIntroVista && vidaJefe > 0 && CheckCollisionRecs(vista, jefe)){
+            jefeIntroVista = true;
+            escenaJefe = 1;
+            tEscenaJefe = 0;
+        }
+
         if (IsKeyPressed(KEY_P)) pausado = !pausado;
-        if (!pausado){
+        if (!pausado && escenaJefe == 0){
+            if (timerEnojado > 0.0f) timerEnojado = fmaxf(0.0f, timerEnojado - dt);
+            if (timerFeliz > 0.0f) timerFeliz = fmaxf(0.0f, timerFeliz - dt);
 
             jugador.x += dx;
 
@@ -561,7 +979,6 @@ int main(void) {
                     vel_Y = 0;
                 }
             }
-        
 
             //revisa cada superficie (incluido el propio suelo)
             for (int i = 0; i < numPlataformas; i++){
@@ -604,6 +1021,8 @@ int main(void) {
                 if (vidaJefe > 0 && !golpeConectado && CheckCollisionRecs(golpe, jefe)){ //se encarga de hacer daño al jefe
                     vidaJefe--; //le quita vidas al jefe
                     golpeConectado = true; //cambia el estado del golpe
+                    timerEnojado = 0.6f;
+                    timerFeliz = 0.0f;
                 }
             }
 
@@ -668,11 +1087,19 @@ int main(void) {
                 if (invulnerable <= 0 && CheckCollisionRecs(jugador, jefe)){ //daña al jugador
                     vidas--;
                     invulnerable = 1.5f;
+                    timerFeliz = 0.7f;
+                    timerEnojado = 0.0f;
                 }
             }
 
+            //detecta la derrota del jefe
+            if (vidaJefe <= 0 && !derrotaVista && escenaJefe == 0){
+                escenaJefe = 2;
+                tEscenaJefe = 0;
+            }
+
             //que pasa si las vidas llegan a 0 (cambiar por una pantalla de game over)
-            if (vidas <= 0 || vidaJefe <= 0){
+            if (vidas <= 0 || (vidaJefe <= 0 && derrotaVista)){ //la vistoria solo reinicia cuando la animación ya termino
                 estado = (vidaJefe <= 0) ? ESTADO_FINAL : ESTADO_GAMEOVER;
                 opcionFin = 0;
                 vidas = vidasMax;
@@ -688,11 +1115,16 @@ int main(void) {
                 for (int i = 0; i < numEnemigos; i++){
                     enemigos[i].muerto = false;
                 }
+                if (vidaJefe <= 0) jefeIntroVista = false; //nueva partida: la entrada vuelve a verse
                 vidaJefe = 10;
+                escenaJefe = 0;
+                derrotaVista = false;
                 jefe.x = posJefe.x;
                 jefe.y = posJefe.y - jefe.height;
                 velYJefe = 0;
                 esperaSalto = 0;
+                timerEnojado = 0.0f;
+                timerFeliz = 0.0f;
                 tiempoFinal = 0;
             }
 
@@ -731,8 +1163,34 @@ int main(void) {
             if (camara.target.x  > maxX) camara.target.x = maxX;
             if (camara.target.y  < minY) camara.target.y = minY;
             if (camara.target.y  > maxY) camara.target.y = maxY;
-
         }
+
+        if (escenaJefe != 0 && !pausado){
+            tEscenaJefe += GetFrameTime();
+            if (escenaJefe == 1 && tEscenaJefe >= 2.0f) escenaJefe = 0; //termina la entrada
+            if (escenaJefe == 2 && tEscenaJefe >= 3.0f){
+                escenaJefe = 0;
+                derrotaVista = true; //el siguiente frame activa el reinicio y pasa a la escena final
+            }
+        }
+
+        if (escenaJefe != 0){
+            float dtc = GetFrameTime();
+            //el centro del jefe es el punto que queremos ver
+            float objX = jefe.x + jefe.width / 2;
+            float objY = jefe.y + jefe.height / 2;
+
+            //desliza la camara suavemente hacia el jefe (4 = rapidez)
+            camara.target.x += (objX - camara.target.x) * 4 * dtc;
+            camara.target.y += (objY - camara.target.y) * 4 * dtc;
+
+            //acerca un poco la camara para que el jefe se vea mas grande
+            camara.zoom += (1.3f - camara.zoom) * 4 * dtc;
+        }else if (camara.zoom != 1.0f){
+            camara.zoom += (1.0f - camara.zoom) * 6 * GetFrameTime();
+            if (fabsf(camara.zoom - 1.0f) < 0.01f) camara.zoom = 1.0f;
+        }
+
         //dibujo
         BeginDrawing();
             ClearBackground(RAYWHITE);
@@ -758,7 +1216,37 @@ int main(void) {
                     DrawCircleLines((int)items[i].x, (int)items[i].y, 19, ORANGE);
                     DrawCircleLines((int)items[i].x, (int)items[i].y, 20, ORANGE);
                 }
-                if (vidaJefe > 0) DrawRectangleRec(jefe, PURPLE); //se encarga de dibujar al jefe
+                if (vidaJefe > 0 || escenaJefe == 2){ //se encarga de dibujar al jefe
+                    ExpresionTipo expActual = EXP_NEUTRAL;
+                    if (timerEnojado > 0.0f){
+                        expActual = EXP_ENOJADO;
+                    }else if (timerFeliz > 0.0f){
+                        expActual = EXP_FELIZ;
+                    }else if (vidaJefe <= 3){
+                        expActual = EXP_TRISTE;
+                    }
+
+                    Rectangle cajaJefe = jefe;
+                    bool visible = true;
+                    if (escenaJefe == 1){
+                        expActual = EXP_ENOJADO;
+                        cajaJefe.x += sinf(tEscenaJefe * 60) * 4; //tiembla
+                    }
+                    if (escenaJefe == 2){
+                        expActual = EXP_TRISTE;
+                        float escala = 1.0f - tEscenaJefe / 3.0f; //se encoge hasta desaparecer
+                        cajaJefe.width = jefe.width * escala;
+                        cajaJefe.height = jefe.height * escala;
+                        cajaJefe.x = jefe.x + (jefe.width - cajaJefe.width) / 2;
+                        cajaJefe.y = jefe.y + jefe.height - cajaJefe.height;
+                        visible = ((int)(tEscenaJefe * 10) % 2 == 0); //parpadea
+                    }
+
+                    if (visible){
+                        DibujarRostroJefe(cajaJefe, expActual);
+                        if (vidaJefe <= 5) DibujarAristasGrafo(cajaJefe, Fade(BLACK, 0.35f));
+                    }
+                }
                 if (invulnerable <= 0 || (int)(invulnerable * 10) % 2 == 0){ //parpadea si un enemigo colisiono con el jugador
                     //dibuja al jugador
                     SpriteProta frame = SP_PARADA;
@@ -777,10 +1265,13 @@ int main(void) {
             DrawRectangle(90, 12, vidas * 30, 16, GREEN);
             DrawText(TextFormat("Monedas: %d", totalRecogidos), 10, 35, 20, BLACK);
             DrawText("T: tienda", 10, 60, 16, DARKGRAY);
-            if (vidaJefe > 0 && jugador.x > posJefe.x - 600){ //se encarga de dibujar la barra de vida cuando el jugador esta cerca
+            //DrawText(TextFormat("intro:%d  escena:%d", jefeIntroVista, escenaJefe), 10, 80, 16, RED);
+            if (vidaJefe > 0 && jefeIntroVista && jugador.x > posJefe.x - 600){ //se encarga de dibujar la barra de vida cuando el jugador esta cerca
+                float llenado = (escenaJefe == 1) ? fminf(tEscenaJefe / 1.5f, 1.0f) : 1.0f;
                 DrawText("JEFE", 200, 560, 20, BLACK);
-                DrawRectangle(260, 562, vidaJefe * 30, 16, PURPLE);
+                DrawRectangle(260, 562, (int)(vidaJefe * 30 * llenado), 16, PURPLE);
             }
+            if (escenaJefe == 1 && (int)(tEscenaJefe * 6) % 2 == 0) DibujarTextoCentrado("JEFE", 120, 60, RED);
             if (pausado){
                 DrawRectangle(0, 0, 800, 600, Fade(BLACK, 0.5f));
                 DibujarTextoCentrado("PAUSA", 260, 50, RAYWHITE);
@@ -793,6 +1284,8 @@ int main(void) {
         inventario = inventario->next;
         free(current);
     }
+
+    liberar_grafo();
 
     //liberar texturas de la animaciion
     UnloadTexture(texProta);
